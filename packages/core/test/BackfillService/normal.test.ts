@@ -8,6 +8,7 @@ import {
 } from "vitest";
 
 import { BackfillService } from "@/backfill/BackfillService";
+import { encodeLogFilterKey } from "@/config/encodeLogFilterKey";
 
 import { testClient } from "../utils/clients";
 import { usdcContractConfig } from "../utils/constants";
@@ -33,7 +34,7 @@ describe("normal", () => {
           ...usdcContractConfig,
           startBlock: 16369950,
           endBlock: 16370000,
-          blockLimit: 10,
+          maxBlockRange: 10,
         },
       ],
     });
@@ -52,7 +53,7 @@ describe("normal", () => {
       await backfillService.backfill();
 
       await expectEvents(eventIterator, {
-        contractStarted: 1,
+        logFilterStarted: 1,
         backfillStarted: 1,
         logTasksAdded: 6,
         logTaskCompleted: 6,
@@ -61,7 +62,7 @@ describe("normal", () => {
         blockTaskCompleted: 51,
         blockTaskFailed: 0,
         backfillCompleted: 1,
-        eventsAdded: 6,
+        eventsAdded: 51,
       });
     });
 
@@ -69,7 +70,8 @@ describe("normal", () => {
       await backfillService.backfill();
 
       const logs = await backfillService.resources.cacheStore.getLogs({
-        contractAddress: usdcContractConfig.address,
+        chainId: 1,
+        address: usdcContractConfig.address,
         fromBlockTimestamp: 0,
         toBlockTimestamp: 1673276423,
       });
@@ -93,14 +95,20 @@ describe("normal", () => {
     test("cached interval is written to cache store", async () => {
       await backfillService.backfill();
 
-      const cachedIntervals =
-        await backfillService.resources.cacheStore.getCachedIntervals(
-          usdcContractConfig.address
-        );
+      const filterKey = encodeLogFilterKey({
+        chainId: 1,
+        address: usdcContractConfig.address.toLowerCase() as `0x${string}`,
+        topics: undefined,
+      });
 
-      expect(cachedIntervals.length).toBe(1);
-      expect(cachedIntervals[0]).toMatchObject({
-        contractAddress: usdcContractConfig.address,
+      const ranges =
+        await backfillService.resources.cacheStore.getLogFilterCachedRanges({
+          filterKey,
+        });
+
+      expect(ranges.length).toBe(1);
+      expect(ranges[0]).toMatchObject({
+        filterKey,
         startBlock: 16369950,
         endBlock: 16370000,
         endBlockTimestamp: 1673276423,
