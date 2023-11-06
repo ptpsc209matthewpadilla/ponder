@@ -1,5 +1,5 @@
 import { createClient, http } from "viem";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { usdcContractConfig } from "@/_test/constants";
 import { setupEventStore } from "@/_test/setup";
@@ -37,6 +37,8 @@ test("readContract() with cache", async ({ eventStore }) => {
     transport: ponderTransport({ transport: http(), eventStore }),
   });
 
+  const callSpy = vi.spyOn(eventStore, "insertRpcRequestResult");
+
   const readContract = buildReadContract({
     getCurrentBlockNumber: () => 16375000n,
   });
@@ -56,4 +58,5 @@ test("readContract() with cache", async ({ eventStore }) => {
   });
 
   expect(totalSupply).toBe(usdcTotalSupply16375000);
+  expect(callSpy).toHaveBeenCalledTimes(1);
 });
