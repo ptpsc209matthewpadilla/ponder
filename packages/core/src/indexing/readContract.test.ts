@@ -1,22 +1,28 @@
+import { createClient, http } from "viem";
 import { beforeEach, expect, test } from "vitest";
 
 import { usdcContractConfig } from "@/_test/constants";
 import { setupEventStore } from "@/_test/setup";
-import { publicClient } from "@/_test/utils";
+import { anvil } from "@/_test/utils";
 
 import { buildReadContract } from "./readContract";
+import { ponderTransport } from "./transport";
 
 beforeEach((context) => setupEventStore(context));
 
 const usdcTotalSupply16375000 = 40921687992499550n;
 
-test("read contract", async ({ eventStore }) => {
-  const readContract = buildReadContract({
-    getCurrentBlockNumber: () => 16375000n,
-    eventStore,
+test("readContract() no cache", async ({ eventStore }) => {
+  const client = createClient({
+    chain: anvil,
+    transport: ponderTransport({ transport: http(), eventStore }),
   });
 
-  const totalSupply = await readContract(publicClient, {
+  const readContract = buildReadContract({
+    getCurrentBlockNumber: () => 16375000n,
+  });
+
+  const totalSupply = await readContract(client, {
     abi: usdcContractConfig.abi,
     functionName: "totalSupply",
     address: usdcContractConfig.address,
@@ -25,13 +31,17 @@ test("read contract", async ({ eventStore }) => {
   expect(totalSupply).toBe(usdcTotalSupply16375000);
 });
 
-test("read contract with cache hit", async ({ eventStore }) => {
-  const readContract = buildReadContract({
-    getCurrentBlockNumber: () => 16375000n,
-    eventStore,
+test("readContract() with cache", async ({ eventStore }) => {
+  const client = createClient({
+    chain: anvil,
+    transport: ponderTransport({ transport: http(), eventStore }),
   });
 
-  let totalSupply = await readContract(publicClient, {
+  const readContract = buildReadContract({
+    getCurrentBlockNumber: () => 16375000n,
+  });
+
+  let totalSupply = await readContract(client, {
     abi: usdcContractConfig.abi,
     functionName: "totalSupply",
     address: usdcContractConfig.address,
@@ -39,7 +49,7 @@ test("read contract with cache hit", async ({ eventStore }) => {
 
   expect(totalSupply).toBe(usdcTotalSupply16375000);
 
-  totalSupply = await readContract(publicClient, {
+  totalSupply = await readContract(client, {
     abi: usdcContractConfig.abi,
     functionName: "totalSupply",
     address: usdcContractConfig.address,
