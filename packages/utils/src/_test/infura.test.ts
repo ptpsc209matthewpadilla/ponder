@@ -24,7 +24,7 @@ test(
   { timeout: 15_000 },
 );
 
-test("infura", async () => {
+test("infura block range", async () => {
   const params: Params = [
     {
       address: WETH,
@@ -39,6 +39,7 @@ test("infura", async () => {
   }).catch((error) => error);
 
   expect(error).toBeInstanceOf(LimitExceededRpcError);
+  expect(JSON.stringify(error)).includes("Try with this block range ");
 
   const retry = getLogsRetryHelper({
     params,
