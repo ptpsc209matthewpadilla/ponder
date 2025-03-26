@@ -1,5 +1,9 @@
 import { createBuild } from "@/build/index.js";
-import { createDatabase, getPonderMeta } from "@/database/index.js";
+import {
+  type PonderApp,
+  createDatabase,
+  getPonderMeta,
+} from "@/database/index.js";
 import { createLogger } from "@/internal/logger.js";
 import { MetricsService } from "@/internal/metrics.js";
 import { buildOptions } from "@/internal/options.js";
@@ -7,7 +11,7 @@ import { createShutdown } from "@/internal/shutdown.js";
 import { createTelemetry } from "@/internal/telemetry.js";
 import { buildTable } from "@/ui/app.js";
 import { formatEta } from "@/utils/format.js";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { pgSchema } from "drizzle-orm/pg-core";
 import type { CliOptions } from "../ponder.js";
@@ -26,7 +30,7 @@ export async function list({ cliOptions }: { cliOptions: CliOptions }) {
   const options = buildOptions({ cliOptions });
 
   const logger = createLogger({
-    level: options.logLevel,
+    level: "warn",
     mode: options.logFormat,
   });
 
@@ -60,42 +64,43 @@ export async function list({ cliOptions }: { cliOptions: CliOptions }) {
     schemaBuild: emptySchemaBuild,
   });
 
-  const SCHEMATA = pgSchema("information_schema").table("schemata", (t) => ({
-    schema_name: t.text().notNull(),
-  }));
-
   const TABLES = pgSchema("information_schema").table("tables", (t) => ({
     table_name: t.text().notNull(),
     table_schema: t.text().notNull(),
   }));
 
   const ponderSchemas = await database.qb.drizzle
-    .select({ tableName: TABLES.table_name, tableSchema: TABLES.table_schema })
+    .select({ schema: TABLES.table_schema })
     .from(TABLES)
-    .where(
-      and(
-        eq(TABLES.table_name, "_ponder_meta"),
-        inArray(
-          TABLES.table_schema,
-          database.qb.drizzle
-            .select({ schemaName: SCHEMATA.schema_name })
-            .from(SCHEMATA),
-        ),
-      ),
-    );
+    .where(eq(TABLES.table_name, "_ponder_meta"));
 
   const queries = ponderSchemas.map((row) =>
     database.qb.drizzle
       .select({
-        value: getPonderMeta(row.tableSchema).value,
-        schema: sql<string>`${row.tableSchema}`.as("schema"),
+        value: getPonderMeta(row.schema).value,
+        schema: sql<string>`${row.schema}`.as("schema"),
       })
-      .from(getPonderMeta(row.tableSchema))
-      .where(eq(getPonderMeta(row.tableSchema).key, "app")),
+      .from(getPonderMeta(row.schema))
+      .where(eq(getPonderMeta(row.schema).key, "app")),
   );
 
-  // @ts-ignore
-  const result = await unionAll(...queries);
+  if (queries.length === 0) {
+    logger.warn({
+      service: "list",
+      msg: "No 'ponder start' apps found in this database.",
+    });
+    await exit({ reason: "Success", code: 0 });
+    return;
+  }
+
+  let result: { value: PonderApp; schema: string }[];
+
+  if (queries.length === 1) {
+    result = await queries[0]!;
+  } else {
+    // @ts-ignore
+    result = await unionAll(...queries);
+  }
 
   const columns = [
     { title: "Schema", key: "table_schema", align: "left" },
@@ -122,7 +127,10 @@ export async function list({ cliOptions }: { cliOptions: CliOptions }) {
     }));
 
   if (rows.length === 0) {
-    console.log("No 'ponder start' apps found in this database.\n");
+    logger.warn({
+      service: "list",
+      msg: "No 'ponder start' apps found in this database.",
+    });
     await exit({ reason: "Success", code: 0 });
     return;
   }
